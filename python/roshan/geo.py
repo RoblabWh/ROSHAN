@@ -4,13 +4,15 @@
     uv run python -m roshan.geo import-tif old_map.tif --out scenarios/old_map.npz
     uv run python -m roshan.geo refuel scenarios/haard.npz       # after the fuel table changed
 
-Land cover: Copernicus CLC+ Backbone 2021, 10 m, from the EEA image server (no account).
+Land cover: Copernicus CLC+ Backbone (2021, or 2018 with `--year`), 10 m, from the raster of
+Europe in `data/landcover/` if it is there, otherwise from the EEA image server (no account).
 Elevation: Copernicus DEM GLO-30 from its public AWS bucket, resampled bilinearly.
 Both land on one grid in EPSG:3035 (metres), row 0 in the north.
 """
 
 import argparse
 import math
+from pathlib import Path
 import urllib.parse
 import urllib.request
 
@@ -18,6 +20,7 @@ import numpy as np
 import rasterio
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
+from rasterio.windows import from_bounds
 from rasterio.warp import Resampling, reproject, transform
 
 from roshan import _core
@@ -25,8 +28,12 @@ from roshan.scenario import Scenario
 
 LANDCOVER_URL = (
     "https://copernicus.discomap.eea.europa.eu/arcgis/rest/services/CLC_plus/"
-    "CLMS_CLCplus_RASTER_2021_010m_eu/ImageServer/exportImage"
+    "CLMS_CLCplus_RASTER_{year}_010m_eu/ImageServer/exportImage"
 )
+# The same layer as one downloaded file (7 to 9 GB a year, EPSG:3035, 10 m). Read instead of
+# the server when it exists: no network, and no outage (the server was down for weeks in 2026).
+LANDCOVER_FILE = "data/landcover/CLMS_CLCplus_RASTER_{year}_010m_eu_03035_V1_1.tif"
+YEARS = (2018, 2021)  # land-cover layers on the server; pick the latest one before a fire
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{name}/{name}.tif"
 MAX_CELLS = (15000, 4100)  # largest image the land-cover server returns in one request
 
@@ -65,7 +72,12 @@ def _read_tiff(data):
         return ds.read(1)
 
 
-def _landcover(bounds, nx, ny):
+def _landcover(bounds, nx, ny, year=2021):
+    local = Path(LANDCOVER_FILE.format(year=year))
+    if local.exists():
+        with rasterio.open(local) as ds:  # nearest neighbour, like the server request below
+            window = from_bounds(*bounds, ds.transform)
+            return ds.read(1, window=window, out_shape=(ny, nx), boundless=True, fill_value=255)
     query = urllib.parse.urlencode(
         {
             "bbox": ",".join(str(b) for b in bounds),
@@ -78,7 +90,7 @@ def _landcover(bounds, nx, ny):
             "f": "image",
         }
     )
-    with urllib.request.urlopen(f"{LANDCOVER_URL}?{query}", timeout=120) as response:
+    with urllib.request.urlopen(f"{LANDCOVER_URL.format(year=year)}?{query}", timeout=120) as response:
         classes = _read_tiff(response.read())
     if classes.shape != (ny, nx):
         raise RuntimeError(f"land-cover server returned {classes.shape}, asked for {(ny, nx)}")
@@ -110,8 +122,10 @@ def _elevation(bounds, nx, ny, cell_m):
     return np.nan_to_num(out, nan=0.0)
 
 
-def fetch(lat, lon, width_km, height_km, cell_m=10.0):
+def fetch(lat, lon, width_km, height_km, cell_m=10.0, year=2021):
     """A scenario with real land cover and elevation around (lat, lon). Nothing is placed on it."""
+    if year not in YEARS:
+        raise ValueError(f"no land cover for {year}; the server has {YEARS}")
     nx, ny = round(width_km * 1000 / cell_m), round(height_km * 1000 / cell_m)
     if not (3 <= nx <= MAX_CELLS[0] and 3 <= ny <= MAX_CELLS[1]):
         raise ValueError(f"{nx} x {ny} cells; the map must be between 3 x 3 and {MAX_CELLS[0]} x {MAX_CELLS[1]}")
@@ -120,7 +134,7 @@ def fetch(lat, lon, width_km, height_km, cell_m=10.0):
     x0 = round((cx - nx * cell_m / 2) / 10) * 10
     y1 = round((cy + ny * cell_m / 2) / 10) * 10
     bounds = (x0, y1 - ny * cell_m, x0 + nx * cell_m, y1)
-    landcover = _landcover(bounds, nx, ny)
+    landcover = _landcover(bounds, nx, ny, year)
     return Scenario(
         fuel=to_fuel(landcover),
         cell_m=cell_m,
@@ -131,7 +145,7 @@ def fetch(lat, lon, width_km, height_km, cell_m=10.0):
             "crs": "EPSG:3035",
             "origin": [x0, y1],
             "centre": [lat, lon],
-            "sources": ["CLC+ Backbone 2021 (EEA)", "Copernicus DEM GLO-30"],
+            "sources": [f"CLC+ Backbone {year} (EEA)", "Copernicus DEM GLO-30"],
         },
     )
 
@@ -157,6 +171,7 @@ def main():
     f.add_argument("--lat", type=float, required=True)
     f.add_argument("--lon", type=float, required=True)
     f.add_argument("--km", type=float, nargs=2, default=(1.5, 1.0), metavar=("WIDTH", "HEIGHT"))
+    f.add_argument("--year", type=int, default=2021, choices=YEARS, help="land-cover layer")
     f.add_argument("--out", required=True)
     t = commands.add_parser("import-tif")
     t.add_argument("path")
@@ -170,7 +185,7 @@ def main():
             parser.error(f"{args.out} has no land cover to rebuild the fuel from")
         scenario.fuel = to_fuel(scenario.landcover)
     else:
-        scenario = fetch(args.lat, args.lon, *args.km) if args.command == "fetch" else import_tif(args.path)
+        scenario = fetch(args.lat, args.lon, *args.km, year=args.year) if args.command == "fetch" else import_tif(args.path)
     ny, nx = scenario.fuel.shape
     burnable = (scenario.fuel > 0).mean() * 100
     relief = 0.0 if scenario.elevation is None else float(np.ptp(scenario.elevation))

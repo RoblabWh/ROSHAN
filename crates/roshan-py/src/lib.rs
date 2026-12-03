@@ -598,6 +598,68 @@ fn fuel_models() -> Vec<&'static str> {
     roshan_core::fuel::SB40.iter().map(|f| f.name).collect()
 }
 
+/// Head rate of spread (m/s) the simulator uses for a fuel model such as "SH8": `moisture` as
+/// five fractions (1-h, 10-h, 100-h, herb, woody), wind at 10 m in m/s, `slope` as rise over
+/// run (0 = flat, negative = downhill).
+// ponytail: the wind blows straight up (or down) the slope; a cross-slope wind needs a
+// direction argument.
+#[pyfunction]
+#[pyo3(signature = (fuel, moisture, wind_ms, slope=0.0))]
+fn head_ros(fuel: &str, moisture: [f32; 5], wind_ms: f32, slope: f32) -> PyResult<f32> {
+    use roshan_core::rothermel::Moisture;
+    use roshan_core::terrain::Terrain;
+    use roshan_core::world::{Weather, World};
+    let id = roshan_core::fuel::id(fuel)
+        .ok_or_else(|| invalid("fuel", format!("no fuel model '{fuel}'")))?;
+    let grid = Grid {
+        nx: 3,
+        ny: 3,
+        cell_m: 10.0,
+    };
+    // A plane rising towards +x, the way the wind blows.
+    let z: Vec<f32> = (0..9).map(|i| (i % 3) as f32 * 10.0 * slope).collect();
+    let terrain = Terrain::new(grid, vec![id; 9], Some(&z)).map_err(|e| invalid("slope", e))?;
+    let [d1, d10, d100, herb, woody] = moisture;
+    let m = Moisture {
+        d1,
+        d10,
+        d100,
+        herb,
+        woody,
+    };
+    let weather = Weather::steady(m, wind_ms, [1.0, 0.0]);
+    let world = World::new(
+        std::sync::Arc::new(terrain),
+        weather,
+        SimConfig::default(),
+        0,
+    );
+    Ok(world.spread(1, 1).head)
+}
+
+/// Runs the fire of a scenario for `seconds` with nothing fighting it and returns the time
+/// each cell caught fire, [ny, nx] float32 in seconds, NaN where it did not burn. `sim` is a
+/// JSON string of simulation settings (default: the defaults, so no spread-rate noise).
+#[pyfunction]
+#[pyo3(signature = (scenario, seconds, sim=None))]
+fn burn<'py>(
+    py: Python<'py>,
+    scenario: &Bound<'py, PyDict>,
+    seconds: f32,
+    sim: Option<&str>,
+) -> PyResult<Bound<'py, numpy::PyArray2<f32>>> {
+    let cfg: SimConfig = match sim {
+        Some(json) => serde_json::from_str(json).map_err(|e| invalid("sim", e))?,
+        None => SimConfig::default(),
+    };
+    cfg.check().map_err(|e| invalid("sim", e))?;
+    let scenario = convert::from_py(scenario)?;
+    let mut world = scenario.world(cfg, 0).map_err(|e| invalid("scenario", e))?;
+    py.detach(|| world.run(seconds));
+    let shape = [scenario.grid.ny as usize, scenario.grid.nx as usize];
+    PyArray1::from_slice(py, &world.fire.t_ignite).reshape(shape)
+}
+
 mod convert {
     //! Conversion between a Python scenario dict and the core's Scenario.
     //! Dict keys: nx, ny, cell_m, fuel [ny, nx] uint8, elevation [ny, nx] float32 or None,
@@ -976,6 +1038,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<AllocateEnv>()?;
     m.add_function(wrap_pyfunction!(check_scenario, m)?)?;
     m.add_function(wrap_pyfunction!(fuel_models, m)?)?;
+    m.add_function(wrap_pyfunction!(head_ros, m)?)?;
+    m.add_function(wrap_pyfunction!(burn, m)?)?;
     m.add_function(wrap_pyfunction!(decentral_pilot, m)?)?;
     #[cfg(feature = "ui")]
     {

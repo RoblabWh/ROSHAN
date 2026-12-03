@@ -28,11 +28,27 @@ def test_tiff_bytes_decode_to_the_class_array():
         assert np.array_equal(geo._read_tiff(memory.read()), classes)
 
 
+def test_landcover_is_read_from_the_local_raster_when_it_is_there(tmp_path, monkeypatch):
+    classes = np.arange(40 * 60, dtype=np.uint8).reshape(40, 60) % 11 + 1
+    profile = dict(driver="GTiff", width=60, height=40, count=1, dtype="uint8", crs="EPSG:3035",
+                   transform=from_origin(1000, 2000, 10, 10))  # fmt: skip
+    with rasterio.open(tmp_path / "lc_2018.tif", "w", **profile) as ds:
+        ds.write(classes, 1)
+    monkeypatch.setattr(geo, "LANDCOVER_FILE", str(tmp_path / "lc_{year}.tif"))
+    monkeypatch.setattr(geo.urllib.request, "urlopen", None)  # the server must not be asked
+    # 20 x 10 cells whose north-west corner is 5 cells east and 3 south of the raster's.
+    got = geo._landcover((1050, 1870, 1250, 1970), 20, 10, 2018)
+    assert np.array_equal(got, classes[3:13, 5:25])
+    # Past the raster's edge there is no land cover: 255, which does not burn.
+    edge = geo._landcover((950, 1900, 1050, 2000), 10, 10, 2018)
+    assert (edge[:, :5] == 255).all() and np.array_equal(edge[:, 5:], classes[:10, :5])
+
+
 def test_fetch_builds_an_aligned_scenario(monkeypatch):
     asked = {}
 
-    def landcover(bounds, nx, ny):
-        asked["landcover"] = (bounds, nx, ny)
+    def landcover(bounds, nx, ny, year):
+        asked["landcover"], asked["year"] = (bounds, nx, ny), year
         return np.full((ny, nx), 6, np.uint8)
 
     def elevation(bounds, nx, ny, cell_m):
@@ -54,6 +70,13 @@ def test_fetch_builds_an_aligned_scenario(monkeypatch):
     _core.check_scenario(s.to_dict())
     with pytest.raises(ValueError, match="between"):
         geo.fetch(51.72, 7.19, 0.01, 0.01)
+    # The land-cover layer is chosen by year: the one before the fire that is looked at.
+    assert asked["year"] == 2021 and "2021" in s.meta["sources"][0]
+    old = geo.fetch(51.72, 7.19, 1.5, 0.8, year=2018)
+    assert asked["year"] == 2018 and "2018" in old.meta["sources"][0]
+    assert "2018" in geo.LANDCOVER_URL.format(year=2018)
+    with pytest.raises(ValueError, match="no land cover"):
+        geo.fetch(51.72, 7.19, 1.5, 0.8, year=2015)
 
 
 def test_save_and_load_give_the_same_scenario(tmp_path):

@@ -13,6 +13,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest"]
+validate = ["pyshp"]  # reads the PT-FireSprd shapefiles for `python -m roshan.validate`
 
 [build-system]
 requires = ["maturin>=1.16,<2"]

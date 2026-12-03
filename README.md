@@ -6,9 +6,6 @@ Extinguishing") as a fast base for experiments: a Rust simulation core, PyTorch 
 and a viewer for looking at both.
 
 - **How the systems work, in depth:** [docs/systems.md](docs/systems.md)
-- **The plan and where the implementation departs from it:** [docs/design.md](docs/design.md)
-
-<!-- images: put screenshots in docs/img/ and link them here -->
 
 ## Setup
 
@@ -87,6 +84,14 @@ map shows (relief, contours, fire arrival lines, spread rate). Help lists the sh
 |---|---|
 | `uv run python -m roshan.geo fetch --lat 51.72 --lon 7.19 --km 2 1.5 --out scenarios/haard.npz` | Land cover and elevation of a place in Europe as a scenario |
 | `uv run python -m roshan.geo import-tif old.tif --out scenarios/old.npz` | Convert a map of the old ROSHAN |
+| `... fetch ... --year 2018` | The land cover of 2018 instead of 2021 |
+
+**Fire model against observed fires** ([details](docs/systems.md#fire-model-against-observed-fires))
+
+| Command | What it does |
+|---|---|
+| `uv run --group validate python -m roshan.validate calibrate` | Observed spread rates of Portuguese fires per land-cover class against every fuel model (data in `data/firesprd/`) |
+| `uv run --group validate python -m roshan.validate test` | Simulated against observed fronts of the held-out fires, 1 to 12 h ahead |
 
 **Training** ([details](docs/systems.md#training))
 
@@ -176,8 +181,7 @@ seeds, 2026-11-19 (greedy planner unless stated):
   the most intense fronts dry (`triage`) saves 57 % of the area with 40 drones where the
   nearest-fire rule saves 44 %; with lookahead on top 65 % (2026-11-20, with 256 targets on
   offer; the table above was made with 64). No planner has been trained on this task yet;
-  what a learned one has to beat and how to build it is in
-  [docs/planner-findings.md](docs/planner-findings.md).
+  these two are what a learned one has to beat.
 - Fly policy: 99.4 % success on 1000 unseen episodes with 4 drones after about 2 minutes of
   training.
 - Speed (24-core laptop): 160 M drone-steps/s in the navigate simulator, about 1.0 M with PPO
@@ -196,7 +200,7 @@ tests/                Python tests; Rust tests are in crates/roshan-core/tests/
 scenarios/            scenario files
 splits/               frozen validation and test seeds
 runs/                 training and evaluation output (ignored by git)
-docs/                 systems.md (how it works), design.md (plan)
+docs/                 systems.md (how it works)
 ```
 
 ## Status and limits

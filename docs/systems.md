@@ -1,8 +1,7 @@
 # ROSHAN: how the systems work
 
 The reference for what the system implements **today**. For running things, see the
-[README](../README.md). For the plan this follows and where the implementation departs from
-it, see [design.md](design.md).
+[README](../README.md).
 
 1. [Architecture](#architecture)
 2. [World, clock and randomness](#world-clock-and-randomness)
@@ -53,6 +52,8 @@ python/roshan/
   eval/paired.py      paired statistics on two such runs
   scenario.py         scenario files (.npz)
   geo.py              land cover and elevation download, land cover -> fuel table
+  weather.py          hourly reanalysis weather -> wind schedule and dead fuel moisture
+  validate.py         the fire model against observed fires (PT-FireSprd)
   ui.py               viewer entry point
   bench.py            simulator throughput
   rl/ppo.py           PPO (advantage estimation, squashed Gaussian policy, update)
@@ -574,7 +575,15 @@ Shipped scenarios:
 
 - **Land cover**: Copernicus **CLC+ Backbone 2021**, 10 m, requested per area from the EEA
   image server. This is the successor of CORINE Land Cover with eleven classes; it is fetched
-  on demand, not imported as a database. Europe only.
+  on demand, not imported as a database. Europe only. `--year 2018` (`fetch(year=2018)`)
+  takes the layer of 2018 instead, for a place as it was before a fire of 2019 to 2021. The
+  server can be unreachable for a long time (all online services of the EEA from 2026-11-23
+  to at least 2026-12-03, with no mirror that needs no account).
+- **Land cover from a file.** If the raster of Europe for the year lies in `data/landcover/`
+  (`CLMS_CLCplus_RASTER_<year>_010m_eu_03035_V1_1.tif`, 7 to 9 GB each, from the Copernicus
+  land portal; a link to the file is enough), it is read and the server is not asked. It is
+  the same data: three maps fetched from the server before were identical cell for cell
+  (2026-12-03). Past the raster's edge the class is 255, which does not burn.
 - **Elevation**: Copernicus DEM GLO-30 from its public AWS bucket, resampled bilinearly.
 - Both are put on one grid in EPSG:3035, snapped to the 10 m pixels of the land-cover raster.
   Up to 15000 x 4100 cells per request.
@@ -595,6 +604,99 @@ Shipped scenarios:
 - `refuel <file.npz>` rebuilds the fuel of a saved scenario from its stored land cover after
   the table changed.
 - `import-tif` converts a GeoTIFF of CLC+ classes (the map format of the old ROSHAN).
+
+## Fire model against observed fires
+
+`python/roshan/validate.py` compares the Rothermel model with fires that were mapped while
+they burned. It needs the dependency group `validate` (`uv run --group validate ...`) and
+the data unpacked into `data/firesprd/` (ignored by git).
+
+**Data.** PT-FireSprd v2 (Benali et al. 2023, Earth Syst. Sci. Data 15: 3791-3818; Zenodo
+record 16279793, CC BY 4.0): large fires in Portugal, 2015 to 2024, reconstructed from
+aircraft, satellite, field reports and fire-service records. The behaviour layer (L2) holds
+3118 polygons. Type `z` is an ignition or a zone seen burning at a time; type `p` is the area
+that burned between two times, with the rate of spread over that step (`ros_p`, m/h: the
+longest of the shortest distances from the polygon before it, divided by the time), its
+direction and a quality flag from 1 (worst) to 5. Times are local.
+
+**Which fires.** Only fires with a land-cover layer mapped before them: 2019 to 2021 on the
+layer of 2018, 2022 to 2024 on the layer of 2021. That is 108 fires with 725 spread rates.
+Fires up to 2018 are already burnt in the 2018 layer and are left out.
+
+**Split.** Every fourth fire by name is a test fire (27), listed in
+`splits/firesprd_test.txt`, written once and then frozen. `calibrate` reads the other 81,
+`test` reads only the 27.
+
+**Weather** (`weather.py`). Hourly ERA5 reanalysis at the centre of the fire from the
+Open-Meteo archive (no account), kept in `data/weather/`. Wind at 10 m becomes the wind
+schedule. Dead fuel moisture is the equilibrium moisture content for the hour's temperature
+and humidity (Simard 1968); live moisture is assumed (see [Calibration](#calibration)).
+
+**Map.** The final extent of the fire plus 1.5 km, at 10 m, kept in `data/firesprd/maps/`.
+A fire whose map cannot be fetched (too large for one land-cover request, or the download
+failed) is skipped and named; after one failed download a run asks for no further map, and
+the next run tries again.
+
+| Command | What |
+|---|---|
+| `python -m roshan.validate calibrate` | For every spread rate of a fit fire that lies at least 70 % in one land-cover class: wind and moisture of those hours, slope along the spread direction, and the head rate the simulator gives (`_core.head_ros`) for each of the 40 fuel models. Prints per class the models closest to the observations and the model the table uses; rows go to `runs/validate/calibrate.csv`. `--qc N` sets the lowest quality flag used (default 3) |
+| `python -m roshan.validate test` | For every test fire and every observed time: start the fire from what had burned by then, run it without suppression (`_core.burn`) and compare with the later observations up to 15 h on. Rows go to `runs/validate/test_<label>.csv`; prints per horizon (1, 3, 6, 12 h; an observation counts for the nearest) the median over fires of each fire's median |
+| `... --set 2=TU5 5=SH5 --label try` | Either command with another fuel model for a class, without editing the table |
+
+**How a test run starts.** Cells burned by the start time cannot burn again. The fire is lit
+on the edge of that area where it advanced last (cells first seen burned at the start time);
+the rest of the edge is taken to be out. Moisture is that of the start hour for the whole run.
+
+**What is compared**, on the area burned since the start and on burnable cells only:
+
+| Column | Meaning |
+|---|---|
+| `sorensen` | twice the common area over the sum of both areas; 1 is identical, 0 is disjoint |
+| `ratio` | simulated area over observed area |
+| `front_m` | mean distance between the two outlines, from the cells of either that moved |
+| `unburnable` | share of the observed new area on cells the land cover calls non-burnable |
+
+**Two bindings** carry this: `_core.head_ros(fuel, moisture, wind_ms, slope)` is the head
+rate of a fuel model with the wind blowing up (or down) a slope, and `_core.burn(scenario,
+seconds, sim)` runs a scenario's fire alone and returns the arrival time of every cell.
+
+**Results (2026-12-03).** Table as in `geo.py` on that day, quality flag 3 and better, live
+moisture 60 % and 90 %, land cover from the local raster.
+
+`calibrate`, 80 fit fires, 232 spread rates that lie at least 70 % in one class:
+
+| Class | Rates (fires) | Observed median m/min (quartiles) | Table | Model / observed | Closest standard model (ratio, within a factor of two) |
+|---|---|---|---|---|---|
+| 2 needle-leaved | 34 (10) | 8.7 (3.9 to 15.3) | TU2 | 0.11 | SH9 (0.97, 62 %) |
+| 4 broadleaved evergreen | 112 (19) | 5.1 (2.5 to 14.6) | TU2 | 0.28 | GS2 (0.89, 36 %) |
+| 5 shrub | 80 (30) | 7.7 (2.4 to 14.8) | SH8 | 0.68 | SH7 (1.09, 50 %) |
+| 6 permanent herbaceous | 6 (2) | 18.7 (5.9 to 37.4) | GR6 | 1.31 | too few |
+
+Classes 3 and 7 had no spread rate. The head rate of the forest classes is a ninth to a
+quarter of the observed one and no timber model comes near; the closest are shrub and
+grass-shrub models.
+
+`test`, 27 held-out fires, 376 comparisons; median over fires of each fire's median, with the
+table and with `--set 2=SH9 4=GS2 5=SH7`:
+
+| Horizon | Fires | Overlap, table | Overlap, fitted | Area sim/obs, table | fitted | Fronts apart m, table | fitted |
+|---|---|---|---|---|---|---|---|
+| 1 h | 26 | 0.34 | 0.41 | 0.81 | 1.58 | 144 | 132 |
+| 3 h | 21 | 0.31 | 0.37 | 0.98 | 2.01 | 248 | 239 |
+| 6 h | 15 | 0.30 | 0.44 | 1.32 | 2.32 | 418 | 407 |
+| 12 h | 9 | 0.32 | 0.29 | 1.53 | 2.71 | 461 | 506 |
+
+The two do not agree. The fitted models match the observed head rates, but on whole fires
+they burn about twice the observed area and move the fronts no closer; the table as it is
+burns about the right area with a third of it in the right place. The table was not changed.
+An observed spread rate is the fastest advance of a step, and the simulated fire spreads
+from the whole edge that advanced last, unfought: a fuel that matches the head overshoots
+the area.
+
+**What it cannot say.** The observed fires were fought and the simulated ones are not. The
+model has no spotting and no crown fire, and its wind is one value over the map from a
+reanalysis of 9 to 25 km. The fires are hundreds to thousands of hectares, in Portugal: far
+from the first hour of a small fire that the drones of the allocate task fight.
 
 ## The navigate task
 
@@ -1331,7 +1433,8 @@ below can be done while it runs.
   statistics, environment buffers and validation, advantage estimation, the squashed policy,
   a PPO update, a short end-to-end training run, the planner network and imitation, both
   tasks on FireSPIN, scenario files, the terrain pipeline with the two downloads replaced,
-  import of old maps.
+  import of old maps, and for the fire-model validation the weather conversion, the two fire
+  bindings, polygons to cells and the front metrics.
 - **Viewer** (`spikes/ui_spike.py --auto`): policy threading, Ctrl+C, every planner. Opens
   windows briefly.
 
@@ -1618,7 +1721,7 @@ Other team sizes on the demo map (one pad per five drones), area saved: 20 drone
   fires. Sixteen candidates instead of four add one point.
 - The rule carries over to a map it was not tuned on, and to other team sizes with a loss
   of about a point.
-- These are the baselines a learned planner has to beat (`docs/planner-findings.md`).
+- These are the baselines a learned planner has to beat.
 
 ### Performance
 
@@ -1947,7 +2050,7 @@ step.
 
 ## Not implemented yet
 
-From the plan in [design.md](design.md):
+From the original plan:
 
 - Fitting the water constants and the land-cover table to measured fires; they are set from
   published values (see [Calibration](#calibration)).
