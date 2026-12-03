@@ -6,3 +6,8 @@ __pycache__/
 .pytest_cache/
 runs/
 .claude/
+data/
+# Internal: only docs/systems.md is published.
+CLAUDE.md
+docs/*
+!docs/systems.md
