@@ -1,6 +1,6 @@
 """Experiment files: one TOML file says what a training or an evaluation run does.
 
-A file may leave out what it keeps at the default, but the files in experiments/ list every
+A file may leave out what it keeps at the default, but the files in configs/ list every
 setting, so that what can be set is in plain sight (a test keeps them complete).
 `python -m roshan.experiment planner|fly|eval` prints such a file with every default. Sections:
 
@@ -222,9 +222,9 @@ def scenario_of(path):
 
 
 def uses(scenario):
-    """Names of the files in experiments/ that run on the scenario file `scenario`."""
+    """Names of the files in configs/ that run on the scenario file `scenario`."""
     same = lambda named: named and (ROOT / named).resolve() == Path(scenario).resolve()  # noqa: E731
-    return [path.name for path in sorted(ROOT.glob("experiments/*.toml")) if same(scenario_of(path))]
+    return [path.name for path in sorted(ROOT.glob("configs/*.toml")) if same(scenario_of(path))]
 
 
 def world(path):

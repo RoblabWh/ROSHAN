@@ -1,7 +1,7 @@
 """Checks that the viewer works inside a Python process: a torch policy is called from the
 simulation thread, Ctrl+C still works, and a failing policy does not take the window down.
 
-    uv run python spikes/ui_spike.py --auto    # opens windows briefly
+    uv run python tests/viewer_check.py --auto    # opens windows briefly
 """
 
 import os

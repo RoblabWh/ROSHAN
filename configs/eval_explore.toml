@@ -1,23 +1,18 @@
-# The planner, imitating the rollout planner on the dynamic task (no PPO: updates = 0).
-#   uv run python -m roshan.rl.train_planner experiments/planner.toml     -> runs/planner/
+# Finding the fire: explorers sweep the demo map while two random fires burn that nobody was
+# told about (they have reached 20 cells, 0.2 ha, when the episode starts). Four explorers
+# with a 55 m sensor at the one station; the 40 attack drones carry a 20 m sensor.
+#   none:   the attack drones stay docked, so the explorers alone find and follow the fire
+#   greedy: the planner reads the true fire and its drones see it as they fight it; with
+#           plan_on_belief = true it only knows what the drones have seen
+#   uv run python -m roshan.eval configs/eval_explore.toml  -> runs/eval_explore/
 # Every setting is listed with the value this run uses. Copy the file to make a variant.
 
-# what the trainer does; kind is "planner" or "fly"; "" means none
-[run]
-kind = "planner"
+# split is "val" or "test"; n = 0 runs all its seeds; pair = ["a", "b"] adds paired statistics of two arms
+[eval]
 scenario = "scenarios/demo.npz"
-envs = 512
-updates = 0
-seed = 0
-teacher = "rollout"
-imitation_steps = 4000
-imitation_envs = 128
-init = ""
-critic_updates = 0
-
-# network size
-[net]
-hidden = 128
+split = "val"
+n = 0
+pair = []
 
 # the simulation; names carry their units: _s seconds, _m metres, _l litres
 [sim]
@@ -64,8 +59,8 @@ drones_per_station = 40
 arrive_m = 5.0
 station_m = 12.0
 safe_m = 0.0
-sense_m = 0.0
-explorers_per_station = 0
+sense_m = 20.0
+explorers_per_station = 4
 explorer_sense_m = 55.0
 explorer_speed_ms = 15.0
 report_m = 0.0
@@ -92,23 +87,19 @@ per_mw_m = 100.0
 per_drop_m = 28.0
 per_neighbour_m = 35.0
 
-# weight of each reward term
-[reward]
-drop = 0.0
-refill = 0.0
-burned = -100.0
-fire_out = 1.0
-timeout = 0.0
+# one section per planner to compare: policy is none, greedy, head, flank, rollout or a checkpoint (.pt);
+# horizon (seconds) and candidates belong to rollout, sample to a checkpoint;
+# fly is a fly checkpoint, "decentral", or "" for the scripted controller
+[arms.none]
+policy = "none"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
 
-# PPO settings
-[ppo]
-lr = 0.0003
-gamma_per_s = 0.999
-lam = 0.95
-clip = 0.2
-epochs = 4
-minibatches = 4
-vf_coef = 0.5
-ent_coef = 0.01
-max_grad_norm = 0.5
-rollout = 64
+[arms.greedy]
+policy = "greedy"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""

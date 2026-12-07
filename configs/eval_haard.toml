@@ -1,12 +1,12 @@
-# The limit study: the same drones as in eval_demo.toml against fires beyond their reach.
-# Three random fires that the drones reach when 40 cells (0.4 ha) have caught fire, and one
-# and a half times the map's wind (7.5 m/s).
-#   uv run python -m roshan.eval experiments/eval_limit.toml    -> runs/eval_limit/
-# Every setting is listed with the value this run uses. Copy the file to make a variant.
+# The planner benchmark of eval_demo.toml on real terrain: Die Haard near Haltern am See
+# (2.0 x 1.5 km, land cover and elevation from `python -m roshan.geo`), with one ground
+# station in the corner. A check that a planner tuned on the demo map carries over.
+#   uv run python -m roshan.eval configs/eval_haard.toml  -> runs/eval_haard/
+# Every setting is listed with the value this run uses.
 
 # split is "val" or "test"; n = 0 runs all its seeds; pair = ["a", "b"] adds paired statistics of two arms
 [eval]
-scenario = "scenarios/demo.npz"
+scenario = "scenarios/haard_station.npz"
 split = "val"
 n = 0
 pair = ["greedy", "rollout"]
@@ -69,11 +69,11 @@ block_cells = 2
 max_targets = 256
 max_interval_s = 10.0
 time_limit_s = 1800.0
-random_ignitions = 3
+random_ignitions = 2
 random_wind = true
-wind_scale = 1.5
+wind_scale = 1.0
 preburn_s = 1800.0
-preburn_cells = 40
+preburn_cells = 20
 
 
 # the triage planner: no drone to blocks above cap_kw_m; the rest by the lowest of
@@ -84,8 +84,9 @@ per_mw_m = 100.0
 per_drop_m = 28.0
 per_neighbour_m = 35.0
 
-# one section per planner to compare: policy is none, greedy, head, flank, rollout or a checkpoint (.pt);
-# horizon (seconds) and candidates belong to rollout, sample to a checkpoint;
+# one section per planner to compare: policy is none, greedy, head, flank, rollout, triage, triage_rollout
+# or a checkpoint (.pt);
+# horizon (seconds) and candidates belong to the rollouts, sample to a checkpoint;
 # fly is a fly checkpoint, "decentral", or "" for the scripted controller
 [arms.none]
 policy = "none"
@@ -120,4 +121,25 @@ policy = "rollout"
 sample = false
 horizon = 300.0
 candidates = 4
+fly = ""
+
+[arms.triage]
+policy = "triage"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
+
+[arms.triage_rollout]
+policy = "triage_rollout"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
+
+[arms.triage_rollout_16]
+policy = "triage_rollout"
+sample = false
+horizon = 300.0
+candidates = 16
 fly = ""

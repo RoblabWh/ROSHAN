@@ -1,7 +1,7 @@
 """Train the planner on the allocate task.
 
-    uv run python -m roshan.rl.train_planner experiments/planner.toml      # writes runs/planner/
-    uv run python -m roshan.rl.train_planner experiments/planner.toml --updates 5 --out runs/try
+    uv run python -m roshan.rl.train_planner configs/planner.toml      # writes runs/planner/
+    uv run python -m roshan.rl.train_planner configs/planner.toml --updates 5 --out runs/try
 
 The experiment file (see roshan.experiment) has [run], [net], [sim], [allocate], [reward] and [ppo];
 flags override it. Without a file the defaults below run.

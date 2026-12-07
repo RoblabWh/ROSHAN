@@ -1,5 +1,5 @@
 //! The FireSPIN particle model (M8). The spread curve against the old code is measured with
-//! `examples/spin_curve.rs` and `spikes/firespin_reference.cpp`; here are the properties.
+//! `examples/spin_curve.rs` and `examples/firespin_reference.cpp`; here are the properties.
 
 use std::sync::Arc;
 

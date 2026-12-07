@@ -7,7 +7,9 @@ __pycache__/
 runs/
 .claude/
 data/
-# Internal: only docs/systems.md is published.
+# Internal: of docs/ only systems.md, cli.md and media/ are published.
 CLAUDE.md
 docs/*
 !docs/systems.md
+!docs/cli.md
+!docs/media/

@@ -117,10 +117,10 @@ impl Forms {
     }
 }
 
-/// A file dialog for experiment files, starting in `experiments/` when there is one.
+/// A file dialog for experiment files, starting in `configs/` when there is one.
 fn dialog() -> rfd::FileDialog {
     let dialog = rfd::FileDialog::new().add_filter("experiment files", &["toml"]);
-    match std::path::absolute("experiments") {
+    match std::path::absolute("configs") {
         Ok(dir) if dir.is_dir() => dialog.set_directory(dir),
         _ => dialog,
     }

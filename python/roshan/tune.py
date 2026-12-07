@@ -1,8 +1,8 @@
 """Tunes the numbers of the triage planner on training seeds, by the cross-entropy method.
 
-    uv run python -m roshan.tune experiments/eval_demo.toml
-    uv run python -m roshan.tune experiments/eval_demo.toml --config '{"drones_per_station": 80, "pads": 16}'
-    uv run python -m roshan.tune experiments/eval_demo.toml --fix per_neighbour_m   # leave a number as the file has it
+    uv run python -m roshan.tune configs/eval_demo.toml
+    uv run python -m roshan.tune configs/eval_demo.toml --config '{"drones_per_station": 80, "pads": 16}'
+    uv run python -m roshan.tune configs/eval_demo.toml --fix per_neighbour_m   # leave a number as the file has it
 
 Every candidate runs the same seeds (0, 1, 2, ...: never the validation or test seeds), so
 candidates differ by what they decide and not by the fires they met. Prints the best numbers

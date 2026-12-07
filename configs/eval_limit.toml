@@ -1,10 +1,7 @@
-# Finding the fire: explorers sweep the demo map while two random fires burn that nobody was
-# told about (they have reached 20 cells, 0.2 ha, when the episode starts). Four explorers
-# with a 55 m sensor at the one station; the 40 attack drones carry a 20 m sensor.
-#   none:   the attack drones stay docked, so the explorers alone find and follow the fire
-#   greedy: the planner reads the true fire and its drones see it as they fight it; with
-#           plan_on_belief = true it only knows what the drones have seen
-#   uv run python -m roshan.eval experiments/eval_explore.toml  -> runs/eval_explore/
+# The limit study: the same drones as in eval_demo.toml against fires beyond their reach.
+# Three random fires that the drones reach when 40 cells (0.4 ha) have caught fire, and one
+# and a half times the map's wind (7.5 m/s).
+#   uv run python -m roshan.eval configs/eval_limit.toml    -> runs/eval_limit/
 # Every setting is listed with the value this run uses. Copy the file to make a variant.
 
 # split is "val" or "test"; n = 0 runs all its seeds; pair = ["a", "b"] adds paired statistics of two arms
@@ -12,7 +9,7 @@
 scenario = "scenarios/demo.npz"
 split = "val"
 n = 0
-pair = []
+pair = ["greedy", "rollout"]
 
 # the simulation; names carry their units: _s seconds, _m metres, _l litres
 [sim]
@@ -59,8 +56,8 @@ drones_per_station = 40
 arrive_m = 5.0
 station_m = 12.0
 safe_m = 0.0
-sense_m = 20.0
-explorers_per_station = 4
+sense_m = 0.0
+explorers_per_station = 0
 explorer_sense_m = 55.0
 explorer_speed_ms = 15.0
 report_m = 0.0
@@ -72,11 +69,11 @@ block_cells = 2
 max_targets = 256
 max_interval_s = 10.0
 time_limit_s = 1800.0
-random_ignitions = 2
+random_ignitions = 3
 random_wind = true
-wind_scale = 1.0
+wind_scale = 1.5
 preburn_s = 1800.0
-preburn_cells = 20
+preburn_cells = 40
 
 
 # the triage planner: no drone to blocks above cap_kw_m; the rest by the lowest of
@@ -99,6 +96,27 @@ fly = ""
 
 [arms.greedy]
 policy = "greedy"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
+
+[arms.head]
+policy = "head"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
+
+[arms.flank]
+policy = "flank"
+sample = false
+horizon = 300.0
+candidates = 4
+fly = ""
+
+[arms.rollout]
+policy = "rollout"
 sample = false
 horizon = 300.0
 candidates = 4

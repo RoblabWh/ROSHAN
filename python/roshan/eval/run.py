@@ -1,6 +1,6 @@
 """Run planners on a scenario over a fixed list of seeds and write one CSV row per episode.
 
-    uv run python -m roshan.eval experiments/eval_demo.toml           # every arm of the file, into runs/eval_demo/
+    uv run python -m roshan.eval configs/eval_demo.toml           # every arm of the file, into runs/eval_demo/
     uv run python -m roshan.eval --scenario scenarios/x.npz --policy greedy --split val --out greedy.csv
     uv run python -m roshan.eval --scenario scenarios/x.npz --policy runs/planner/planner.pt --out learned.csv
 
@@ -37,13 +37,14 @@ fire for every policy (checked through `Fire_Fingerprint`).
 With a file, `--config`, `--sim`, `--split` and `--n` change it for this run (the record
 holds what ran), so a sweep is a loop:
 
-    for n in 10 20 40 80; do uv run python -m roshan.eval experiments/eval_demo.toml \\
+    for n in 10 20 40 80; do uv run python -m roshan.eval configs/eval_demo.toml \\
         --config "{\"drones_per_station\": $n}" --out runs/team_$n; done
 """
 
 import argparse
 import csv
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -85,6 +86,8 @@ def _run(scenario, policy, seeds, config, sim, threads, batch):
                 info = dict(zip(env.spec["info"], env.info[e].tolist()))
                 rows[chunk[e]] = {**info, "fingerprint": int(fingerprint[e])}
             running &= ~ended
+            if ended.any():  # progress for slow planners; stderr, so the summary on stdout stays clean
+                print(f"{len(rows)}/{len(seeds)} episodes", file=sys.stderr, flush=True)
     return rows
 
 

@@ -1,7 +1,7 @@
 # ROSHAN: how the systems work
 
 The reference for what the system implements **today**. For running things, see the
-[README](../README.md).
+[README](../README.md) and the [commands](cli.md).
 
 1. [Architecture](#architecture)
 2. [World, clock and randomness](#world-clock-and-randomness)
@@ -41,7 +41,8 @@ crates/roshan-core/   simulation. Pure Rust: no Python, no UI, no file or networ
   allocate.rs         the allocate (planner) task: tanks, drops, scripted flight, targets,
                       greedy and rollout planners
   rng.rs              counter-based random numbers
-  examples/           bench.rs (fire and allocate timings, shape accuracy), spin_curve.rs (FireSPIN curve)
+  examples/           bench.rs (fire and allocate timings, shape accuracy), spin_curve.rs (FireSPIN curve),
+                      firespin_reference.cpp (old FireSPIN loop, C++)
   tests/              behaviour tests: fire.rs, spin.rs, navigate.rs, allocate.rs
 crates/roshan-ui/     viewer and scenario editor (egui); depends on roshan-core only
 crates/roshan-py/     Python bindings, module roshan._core
@@ -61,9 +62,8 @@ python/roshan/
   rl/train.py         training and evaluation of the fly policy
   rl/train_planner.py imitation and PPO for the planner
   experiment.py       experiment files: reading, and the record every run writes
-experiments/          experiment files (.toml) for training and evaluation
-tests/                Python tests
-spikes/               ui_spike.py (viewer check), firespin_reference.cpp (old FireSPIN loop)
+configs/              experiment files (.toml) for training and evaluation
+tests/                Python tests; viewer_check.py (viewer check, run by hand)
 scenarios/            scenario files
 splits/               frozen validation and test seed lists (500 seeds each)
 runs/                 training and evaluation output (ignored by git)
@@ -116,12 +116,12 @@ AllocateEnv(64, scenario, config={"random_ignitions": 6}, sim={"fire_model": "fi
 
 ### Experiment files
 
-One TOML file in `experiments/` says what a training or an evaluation run does
+One TOML file in `configs/` says what a training or an evaluation run does
 (`python/roshan/experiment.py`). The files there list **every setting** with the value the
 run uses, so what can be set is what the file shows; a test fails when a setting is missing
 from one of them. `python -m roshan.experiment planner|fly|eval` prints a fresh file with
-every default. The start of `experiments/planner.toml`
-(`uv run python -m roshan.rl.train_planner experiments/planner.toml`):
+every default. The start of `configs/planner.toml`
+(`uv run python -m roshan.rl.train_planner configs/planner.toml`):
 
 ```toml
 [run]
@@ -473,7 +473,7 @@ All are the old configuration's values except `dt_s`.
 
 ### Checked against the old code
 
-`spikes/firespin_reference.cpp` is a standalone transcription of the old C++ loop (same
+`crates/roshan-core/examples/firespin_reference.cpp` is a standalone transcription of the old C++ loop (same
 equations, quirks and random generator) for the old uniform 50 x 50 map. The old program
 itself could not be run without its window and Python stack. Ignited cells from a 3 x 3
 ignition, mean of 20 seeds (standard deviation in brackets):
@@ -493,7 +493,7 @@ recycled table; the default step of 0.5 s makes it faster overall.
 Reproduce with:
 
 ```
-g++ -O2 spikes/firespin_reference.cpp -o old && ./old <wind_ms> <seed> <end_s> <block>
+g++ -O2 crates/roshan-core/examples/firespin_reference.cpp -o old && ./old <wind_ms> <seed> <end_s> <block>
 cargo run --release -p roshan-core --example spin_curve -- <step> <wind_ms> <seed> <end_s> <block>
 ```
 
@@ -1111,7 +1111,7 @@ One file for both tasks.
   episodes per outcome, PPO diagnostics and throughput.
 - **Evaluation.** `evaluate(net, device, episodes, seed, config)` runs the deterministic
   policy on 1000 fresh episodes, each exactly once, from a seed far from the training seeds.
-- **Settings.** `python -m roshan.rl.train experiments/fly.toml`: `[run]`, `[sim]`,
+- **Settings.** `python -m roshan.rl.train configs/fly.toml`: `[run]`, `[sim]`,
   `[navigate]`, `[reward]`, `[ppo]` (see [Experiment files](#experiment-files)). Without a
   file the defaults in `rl/train.py` run.
 - **Output.** `runs/<name>/fly.pt`, `evaluation.json`, `experiment.toml`, `tensorboard/`.
@@ -1130,7 +1130,7 @@ One file for both tasks.
   were asked; drones that were not asked contribute nothing to it or to the entropy.
 - **Reward.** `-100 x burned + 1 x fire_out`: one point per percent of the burnable area
   burned, so the reward is the objective itself. Per environment, not per drone.
-- **Settings.** `python -m roshan.rl.train_planner experiments/planner.toml`: `[run]`,
+- **Settings.** `python -m roshan.rl.train_planner configs/planner.toml`: `[run]`,
   `[sim]`, `[allocate]`, `[reward]`, `[ppo]` (see [Experiment files](#experiment-files)). The
   flags named below are the keys of `[run]` with the same names.
 - **Imitation** (`--teacher rollout --imitation-steps N`). Cross-entropy against the teacher's
@@ -1162,10 +1162,12 @@ settings, with the rest of the run (scenario, seed, updates, teacher, commit), i
 **Runner** (`eval/run.py`, `python -m roshan.eval`). Runs a planner on the seeds of
 `splits/val.txt` or `splits/test.txt` (500 each, frozen; training never uses them), every
 seed exactly once, and writes one CSV row per episode. The same seeds are also run with idle
-drones. Results do not depend on batch size or thread count.
+drones. Results do not depend on batch size or thread count. While it runs it prints a
+line per finished episode (`17/100 episodes`) to the error stream, so a slow planner shows
+how far it is; the count starts again for the idle run and for every arm.
 
 **An evaluation file** compares several planners on the same episodes in one run:
-`python -m roshan.eval experiments/eval_demo.toml` writes `runs/eval_demo/` with one CSV per
+`python -m roshan.eval configs/eval_demo.toml` writes `runs/eval_demo/` with one CSV per
 arm, `summary.md` (a row per arm, and the paired statistics of `pair`) and `evaluation.toml`
 (the [record](#experiment-files)). The idle run is made once for all arms.
 
@@ -1203,7 +1205,7 @@ With a file, `--config`, `--sim`, `--split` and `--n` change it for this run, an
 holds what ran. A sweep is a shell loop:
 
 ```
-for n in 10 20 40 80; do uv run python -m roshan.eval experiments/eval_demo.toml \
+for n in 10 20 40 80; do uv run python -m roshan.eval configs/eval_demo.toml \
     --config "{\"drones_per_station\": $n}" --out runs/team_$n; done
 ```
 
@@ -1354,7 +1356,7 @@ below can be done while it runs.
 - **Saving.** The window title names the scenario's file, with a star while it has unsaved
   edits; closing the window with unsaved edits asks first. Save writes to the file the
   scenario came from (also one given with `--scenario`), or to a new time-stamped file when
-  it has none, and from then on to that file. A map that a file in `experiments/` runs on is
+  it has none, and from then on to that file. A map that a file in `configs/` runs on is
   never overwritten from the viewer, by Save or by Save as: every result made on it would
   stop matching it. Save it under another name.
 - **Policy menu**: load a checkpoint. A planner checkpoint then hands out the targets, a fly
@@ -1435,7 +1437,7 @@ below can be done while it runs.
   tasks on FireSPIN, scenario files, the terrain pipeline with the two downloads replaced,
   import of old maps, and for the fire-model validation the weather conversion, the two fire
   bindings, polygons to cells and the front metrics.
-- **Viewer** (`spikes/ui_spike.py --auto`): policy threading, Ctrl+C, every planner. Opens
+- **Viewer** (`tests/viewer_check.py --auto`): policy threading, Ctrl+C, every planner. Opens
   windows briefly.
 
 ## Results
@@ -1451,13 +1453,13 @@ results do not depend on the machine; timings do.
 
 2026-11-19, commit "Planners order the water that will be missing when a drone arrives". `scenarios/demo.npz`,
 all 500 validation seeds, 30 minutes, scripted flight, the settings of
-`experiments/eval_demo.toml` unless a row says otherwise: two random fires that the drones
+`configs/eval_demo.toml` unless a row says otherwise: two random fires that the drones
 reach when 20 cells (0.2 ha) have caught fire, wind 5 m/s from a random direction, 40 drones
 of 40 L at one station with 8 pads. "Start" is the highest fireline intensity of the fire
 when the drones start: up to 500 kW/m in 230 episodes (fires in grass), above 2000 kW/m in
 262 (a fire in the shrub), in between in 8. Left alone, 4.66 % of the map burns.
 
-**Planners** (`uv run python -m roshan.eval experiments/eval_demo.toml`):
+**Planners** (`uv run python -m roshan.eval configs/eval_demo.toml`):
 
 | Planner | Fire out | Area saved | Fire out, start up to 500 kW/m | Area saved, up to 500 | Area saved, above 2000 | Fronts stopped, mean kW/m |
 |---|---|---|---|---|---|---|
@@ -1477,7 +1479,7 @@ when the drones start: up to 500 kW/m in 230 episodes (fires in grass), above 20
 - Every drone was back within 477 s of taking off (endurance 900 s). Drones wait about
   250 to 285 s each per episode for a pad.
 
-**The limit** (`experiments/eval_limit.toml`: three fires reached at 40 cells, wind 7.5 m/s;
+**The limit** (`configs/eval_limit.toml`: three fires reached at 40 cells, wind 7.5 m/s;
 no fire starts below 500 kW/m, 10.3 % of the map burns when left alone):
 
 | Planner | Fire out | Area saved |
@@ -1550,13 +1552,13 @@ shrub; they save area there by holding its flanks.
 
 The sweeps were run through `roshan.eval.evaluate` with the settings above; the same runs
 from the command line are
-`uv run python -m roshan.eval experiments/eval_demo.toml --config '{"drones_per_station": 80, "pads": 16}' --out runs/team_80`.
+`uv run python -m roshan.eval configs/eval_demo.toml --config '{"drones_per_station": 80, "pads": 16}' --out runs/team_80`.
 
 ### Finding the fire
 
 2026-11-20, commit "Explorers visit the fire in their stripe between two sweep legs".
 `scenarios/demo.npz`, all 500 validation seeds, 30 minutes, scripted flight, the settings of
-`experiments/eval_explore.toml`: the fires and wind of the drone-swarm results above (two
+`configs/eval_explore.toml`: the fires and wind of the drone-swarm results above (two
 random fires that have reached 20 cells when the episode starts, 5 m/s from a random
 direction), explorers with a 55 m sensor at the one station, 8 pads. Nobody is told where
 the fires are. In the first two tables the planners read the true fire and the numbers
@@ -1625,13 +1627,13 @@ fire, with the same explorers in the air and on the pads.
 - Once the attack drones fly they feed the belief themselves: with four explorers 54.5 % of
   the burning cells are not known on average, against 57.2 % with the explorers alone.
 
-The rows are `uv run python -m roshan.eval experiments/eval_explore.toml --config
+The rows are `uv run python -m roshan.eval configs/eval_explore.toml --config
 '{"explorers_per_station": 2, "explorers_follow": false}' --out runs/explore_2_false` and
 `... --config '{"explorers_per_station": 4, "plan_on_belief": true}' --out runs/belief_4_true`.
 
 ### Tracking and forecasting the fire
 
-2026-11-20, `experiments/eval_explore.toml` as above (500 validation seeds, two unknown
+2026-11-20, `configs/eval_explore.toml` as above (500 validation seeds, two unknown
 fires, 4 explorers, attack drones with a 20 m sensor), greedy planner with `plan_on_belief`.
 "Not known" and "gone" are the two belief errors under the `none` arm (explorers alone),
 averaged over the episode, the time before a fire is found included.
@@ -1695,7 +1697,7 @@ Rows: `--config '{"plan_on_belief": true, "forecast": true, "explorers_track": 2
 
 ### Triage
 
-2026-11-20, `experiments/eval_demo.toml` and `experiments/eval_haard.toml` (the same task
+2026-11-20, `configs/eval_demo.toml` and `configs/eval_haard.toml` (the same task
 on real terrain, Die Haard, with a station in the corner), 500 validation seeds each, 40
 drones, **`max_targets` 256** (the tables above were made with 64, which costs greedy about
 0.8 points; the simulator digest changed with it to f124e4bcc54d). The triage numbers were

@@ -80,9 +80,9 @@ def _names(tables):
     return {k: _names(v) if isinstance(v, dict) else None for k, v in tables.items()}
 
 
-@pytest.mark.parametrize("path", sorted(experiment.ROOT.glob("experiments/*.toml")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(experiment.ROOT.glob("configs/*.toml")), ids=lambda p: p.name)
 def test_example_files_list_every_setting(path):
-    """What can be set is what the files in experiments/ show: a new setting has to be added to them."""
+    """What can be set is what the files in configs/ show: a new setting has to be added to them."""
     data = tomllib.loads(path.read_text())
     kind = "eval" if "eval" in data else data["run"]["kind"]
     full = experiment.defaults(kind)
@@ -96,4 +96,4 @@ def test_maps_of_experiments_are_known(tmp_path):
     """The viewer refuses to overwrite a map that an experiment file runs on."""
     assert "planner.toml" in experiment.uses("scenarios/demo.npz")
     assert experiment.uses(tmp_path / "mine.npz") == []
-    assert experiment.scenario_of(experiment.ROOT / "experiments/fly.toml") is None
+    assert experiment.scenario_of(experiment.ROOT / "configs/fly.toml") is None

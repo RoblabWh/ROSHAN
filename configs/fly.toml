@@ -1,5 +1,5 @@
 # The fly policy on the navigate task.
-#   uv run python -m roshan.rl.train experiments/fly.toml     -> runs/fly/
+#   uv run python -m roshan.rl.train configs/fly.toml     -> runs/fly/
 # Every setting is listed with the value this run uses. Copy the file to make a variant.
 
 # what the trainer does; kind is "planner" or "fly"; "" means none

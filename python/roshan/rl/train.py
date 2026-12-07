@@ -1,6 +1,6 @@
 """Train the low-level fly policy on the navigate task.
 
-    uv run python -m roshan.rl.train experiments/fly.toml          # writes runs/fly/
+    uv run python -m roshan.rl.train configs/fly.toml          # writes runs/fly/
     uv run python -m roshan.rl.train --updates 300 --out runs/navigate
     uv run python -m roshan.rl.train --evaluate decentral          # or straight, scripted, a fly.pt
 
